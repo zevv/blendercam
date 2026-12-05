@@ -17,6 +17,7 @@ from shapely.geometry import (
     GeometryCollection,
     LineString,
     Point,
+    Polygon,
 )
 from shapely.ops import unary_union
 
@@ -119,33 +120,29 @@ def add_auto_bridges(o):
             curve = curve_to_shapely(ob)
         if ob.type == "MESH":
             curve = get_object_silhouette("OBJECTS", [ob])
-        for c in curve.geoms:
-            c = c.exterior
-            minx, miny, maxx, maxy = c.bounds
-
-            d1 = c.project(Point(maxx + 1000, (maxy + miny) / 2.0))
-            p = c.interpolate(d1)
-            bo = add_bridge(p.x, p.y, -pi / 2, o.bridges_width, o.cutter_diameter * 1)
-            g.objects.link(bo)
-            bpy.context.collection.objects.unlink(bo)
-
-            d1 = c.project(Point(minx - 1000, (maxy + miny) / 2.0))
-            p = c.interpolate(d1)
-            bo = add_bridge(p.x, p.y, pi / 2, o.bridges_width, o.cutter_diameter * 1)
-            g.objects.link(bo)
-            bpy.context.collection.objects.unlink(bo)
-
-            d1 = c.project(Point((minx + maxx) / 2.0, maxy + 1000))
-            p = c.interpolate(d1)
-            bo = add_bridge(p.x, p.y, 0, o.bridges_width, o.cutter_diameter * 1)
-            g.objects.link(bo)
-            bpy.context.collection.objects.unlink(bo)
-
-            d1 = c.project(Point((minx + maxx) / 2.0, miny - 1000))
-            p = c.interpolate(d1)
-            bo = add_bridge(p.x, p.y, pi, o.bridges_width, o.cutter_diameter * 1)
-            g.objects.link(bo)
-            bpy.context.collection.objects.unlink(bo)
+        for poly in curve.geoms:
+            # exterior: bridges point outward; holes: the tool path is inside
+            # the hole, so the bridges point inward (rotate by pi)
+            # a hole whose slug the cutter clears completely (nothing left
+            # further than one cutter diameter from the wall) needs no bridges
+            holes = [
+                r for r in poly.interiors if not Polygon(r).buffer(-o.cutter_diameter).is_empty
+            ]
+            rings = [(poly.exterior, 0.0)] + [(r, pi) for r in holes]
+            for c, flip in rings:
+                minx, miny, maxx, maxy = c.bounds
+                midx = (minx + maxx) / 2.0
+                midy = (miny + maxy) / 2.0
+                for target, rot in (
+                    (Point(maxx + 1000, midy), -pi / 2),
+                    (Point(minx - 1000, midy), pi / 2),
+                    (Point(midx, maxy + 1000), 0),
+                    (Point(midx, miny - 1000), pi),
+                ):
+                    p = c.interpolate(c.project(target))
+                    bo = add_bridge(p.x, p.y, rot + flip, o.bridges_width, o.cutter_diameter)
+                    g.objects.link(bo)
+                    bpy.context.collection.objects.unlink(bo)
 
 
 def get_bridges_poly(o):
