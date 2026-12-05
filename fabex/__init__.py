@@ -3,6 +3,12 @@
 Import Modules, Register and Unregister  Classes
 """
 
+import sys
+
+# Dev reload: drop cached submodules so 'Reload Scripts' re-imports them all.
+for _m in [m for m in sys.modules if m.startswith(__name__ + ".")]:
+    del sys.modules[_m]
+
 import bpy
 from bpy.props import CollectionProperty
 
