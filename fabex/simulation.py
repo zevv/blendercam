@@ -24,7 +24,7 @@ from .utilities.operation_utils import (
 from .utilities.simple_utils import get_simulation_path
 
 
-def create_simulation_object(name, operations, i):
+def create_simulation_object(name, operations, i, limits):
     """Create a simulation object in Blender.
     This function creates a simulation object in Blender with the specified
     name and operations. If an object with the given name already exists, it
@@ -39,7 +39,12 @@ def create_simulation_object(name, operations, i):
     """
 
     oname = bpy.context.scene.cam_names.simulation_name_full
-    o = operations[0]
+    # place the mesh on the area the image covers: the union of all operation
+    # bounds (as used by generate_simulation_image), not on the first operation
+    minx, miny, minz, maxx, maxy, maxz = limits
+    detail = operations[0].optimisation.simulation_detail
+    sx = math.ceil((maxx - minx) / detail) * detail
+    sy = math.ceil((maxy - miny) / detail) * detail
 
     if oname in bpy.data.objects:
         ob = bpy.data.objects[oname]
@@ -65,18 +70,14 @@ def create_simulation_object(name, operations, i):
         ss.render_levels = 3
         bpy.ops.object.modifier_add(type="DISPLACE")
 
-    ob.location = (
-        (o.max.x + o.min.x) / 2,
-        (o.max.y + o.min.y) / 2,
-        o.min.z,
-    )
-
-    ob.scale.x = (o.max.x - o.min.x) / 2
-    ob.scale.y = (o.max.y - o.min.y) / 2
+    ob.location = (minx + sx / 2, miny + sy / 2, minz)
+    ob.scale.x = sx / 2
+    ob.scale.y = sy / 2
 
     log.info(heading("Bounds"))
-    log.info(f"X: {o.max.x}, {o.min.x}")
-    log.info(f"Y: {o.max.y}, {o.min.y}")
+    log.info(f"X: {minx}, {maxx}")
+    log.info(f"Y: {miny}, {maxy}")
+    log.info(f"Z: {minz}, {maxz}")
 
     disp = ob.modifiers[-1]
     disp.direction = "Z"
@@ -161,7 +162,7 @@ async def do_simulation(name, operations):
     numpy_save(i, iname)
     i = bpy.data.images.load(iname)
 
-    create_simulation_object(name, operations, i)
+    create_simulation_object(name, operations, i, limits)
 
 
 async def generate_simulation_image(operations, limits):
