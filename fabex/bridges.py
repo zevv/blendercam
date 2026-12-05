@@ -85,6 +85,32 @@ def add_bridge(x, y, rot, size_x, size_y):
     return b
 
 
+BRIDGES_PARENT = "Bridges (Tabs)"
+AUTO_BRIDGE_TAG = "fabex_auto_bridge"  # value: name of the source object
+
+
+def _operation_bridges_collection(o):
+    """Return the operation's own bridges collection, create it when needed.
+
+    The shared parent collection is never used directly: each operation gets
+    'bridges_<operation>' under it, so bridges of different operations stay apart.
+    """
+    data = bpy.data.collections
+    name = o.bridges_collection_name
+    if name in ("", BRIDGES_PARENT) or data.get(name) is None:
+        name = "bridges_" + o.name
+    g = data.get(name)
+    if g is None:
+        parent = data.get(BRIDGES_PARENT)
+        if parent is None:
+            parent = data.new(BRIDGES_PARENT)
+            bpy.context.scene.collection.children.link(parent)
+        g = data.new(name)
+        parent.children.link(g)
+    o.bridges_collection_name = g.name
+    return g
+
+
 def add_auto_bridges(o):
     """Attempt to add auto bridges as a set of curves.
 
@@ -106,15 +132,15 @@ def add_auto_bridges(o):
             collection.
     """
     get_operation_sources(o)
-    bridgecollectionname = o.bridges_collection_name
-    if bridgecollectionname == "" or bpy.data.collections.get(bridgecollectionname) is None:
-        bridgecollectionname = "bridges_" + o.name
-        bpy.data.collections.new(bridgecollectionname)
-        bpy.data.collections["Bridges (Tabs)"].children.link(
-            bpy.data.collections[bridgecollectionname]
-        )
-    g = bpy.data.collections[bridgecollectionname]
-    o.bridges_collection_name = bridgecollectionname
+    g = _operation_bridges_collection(o)
+
+    # idempotent: drop what an earlier auto run made, keep hand-placed bridges
+    for old in [ob for ob in g.objects if AUTO_BRIDGE_TAG in ob]:
+        data = old.data if old.type == "CURVE" else None
+        bpy.data.objects.remove(old)
+        if data is not None and data.users == 0:
+            bpy.data.curves.remove(data)
+
     for ob in o.objects:
         if ob.type == "CURVE" or ob.type == "TEXT":
             curve = curve_to_shapely(ob)
@@ -141,6 +167,8 @@ def add_auto_bridges(o):
                 ):
                     p = c.interpolate(c.project(target))
                     bo = add_bridge(p.x, p.y, rot + flip, o.bridges_width, o.cutter_diameter)
+                    bo.name = f"bridge_{ob.name}"
+                    bo[AUTO_BRIDGE_TAG] = ob.name
                     g.objects.link(bo)
                     bpy.context.collection.objects.unlink(bo)
 
